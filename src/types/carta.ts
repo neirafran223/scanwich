@@ -10,6 +10,7 @@ export type Plato = {
   name: string;
   description: string | null;
   price: number;
+  photo_url: string | null;
   allergens: string[];
   available: boolean;
   position: number;

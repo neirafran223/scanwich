@@ -7,6 +7,7 @@ import {
   idSchema,
   platoSchema,
 } from "@/lib/validaciones/carta";
+import { BUCKET_FOTOS, rutaDesdeUrl } from "@/lib/fotos";
 
 export type EstadoCarta = { error?: string; ok?: boolean };
 
@@ -80,8 +81,23 @@ export async function eliminarCategoria(formData: FormData) {
   const id = leerId(formData);
   if (!id) return;
 
+  // Guarda las fotos de sus platos para borrarlas después.
+  const { data: platos } = await ctx.supabase
+    .from("dishes")
+    .select("photo_url")
+    .eq("category_id", id);
+
+  const rutas = (platos ?? [])
+    .map((plato) => rutaDesdeUrl(plato.photo_url))
+    .filter((ruta): ruta is string => ruta !== null);
+
   // Al eliminar la categoría se eliminan también sus platos.
   await ctx.supabase.from("categories").delete().eq("id", id);
+
+  if (rutas.length > 0) {
+    await ctx.supabase.storage.from(BUCKET_FOTOS).remove(rutas);
+  }
+
   revalidatePath("/panel/carta");
 }
 
@@ -193,6 +209,18 @@ export async function eliminarPlato(formData: FormData) {
   const id = leerId(formData);
   if (!id) return;
 
+  const { data: plato } = await ctx.supabase
+    .from("dishes")
+    .select("photo_url")
+    .eq("id", id)
+    .maybeSingle();
+
   await ctx.supabase.from("dishes").delete().eq("id", id);
+
+  const ruta = rutaDesdeUrl(plato?.photo_url ?? null);
+  if (ruta) {
+    await ctx.supabase.storage.from(BUCKET_FOTOS).remove([ruta]);
+  }
+
   revalidatePath("/panel/carta");
 }

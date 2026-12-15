@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import { connection } from "next/server";
 import {
   cambiarDisponibilidad,
@@ -9,30 +10,53 @@ import { obtenerContexto } from "@/lib/contexto";
 import type { Categoria, Plato } from "@/types/carta";
 import { FormCategoria } from "./form-categoria";
 import { FormPlato } from "./form-plato";
-import { Suspense } from "react";
+import { SubirFoto } from "./subir-foto";
 
-function FilaPlato({ plato }: { plato: Plato }) {
+function FilaPlato({
+  plato,
+  restaurantId,
+}: {
+  plato: Plato;
+  restaurantId: string;
+}) {
   return (
     <li
       className={`rounded-xl bg-white p-4 ring-1 ring-stone-200 ${
         plato.available ? "" : "opacity-70"
       }`}
     >
-      <div className="flex items-start justify-between gap-4">
-        <div>
-          <p className="font-semibold">{plato.name}</p>
-          {plato.description && (
-            <p className="text-sm text-stone-600">{plato.description}</p>
-          )}
-          {plato.allergens.length > 0 && (
-            <p className="mt-1 text-xs font-medium text-amber-700">
-              Alérgenos: {plato.allergens.join(", ")}
+      <div className="flex items-start gap-4">
+        {plato.photo_url ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={plato.photo_url}
+            alt={plato.name}
+            className="h-20 w-20 shrink-0 rounded-lg object-cover"
+          />
+        ) : (
+          <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-lg bg-stone-100 text-xs text-stone-400">
+            Sin foto
+          </div>
+        )}
+
+        <div className="flex-1">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <p className="font-semibold">{plato.name}</p>
+              {plato.description && (
+                <p className="text-sm text-stone-600">{plato.description}</p>
+              )}
+              {plato.allergens.length > 0 && (
+                <p className="mt-1 text-xs font-medium text-amber-700">
+                  Alérgenos: {plato.allergens.join(", ")}
+                </p>
+              )}
+            </div>
+            <p className="font-bold text-orange-600">
+              ${plato.price.toLocaleString("es-CL")}
             </p>
-          )}
+          </div>
         </div>
-        <p className="font-bold text-orange-600">
-          ${plato.price.toLocaleString("es-CL")}
-        </p>
       </div>
 
       <div className="mt-3 flex flex-wrap items-center gap-4 text-sm">
@@ -55,6 +79,12 @@ function FilaPlato({ plato }: { plato: Plato }) {
             {plato.available ? "● Disponible" : "○ Agotado"}
           </button>
         </form>
+
+        <SubirFoto
+          platoId={plato.id}
+          restaurantId={restaurantId}
+          tieneFoto={plato.photo_url !== null}
+        />
 
         <form action={eliminarPlato}>
           <input type="hidden" name="id" value={plato.id} />
@@ -99,7 +129,7 @@ async function ContenidoCarta() {
     supabase
       .from("dishes")
       .select(
-        "id, category_id, name, description, price, allergens, available, position",
+        "id, category_id, name, description, price, photo_url, allergens, available, position",
       )
       .order("position"),
   ]);
@@ -155,7 +185,11 @@ async function ContenidoCarta() {
 
               <ul className="mt-3 space-y-3">
                 {delaCategoria.map((plato) => (
-                  <FilaPlato key={plato.id} plato={plato} />
+                  <FilaPlato
+                    key={plato.id}
+                    plato={plato}
+                    restaurantId={perfil.restaurant_id}
+                  />
                 ))}
               </ul>
 
@@ -174,6 +208,7 @@ async function ContenidoCarta() {
     </div>
   );
 }
+
 export default function CartaPage() {
   return (
     <Suspense fallback={<p className="text-stone-500">Cargando la carta…</p>}>
