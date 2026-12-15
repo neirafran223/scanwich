@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cerrarSesion } from "@/app/acciones/auth";
 import { createClient } from "@/lib/supabase/server";
+import { NavLink } from "@/components/nav-link";
 
 const ROLES: Record<string, string> = {
   owner: "Dueño",
@@ -49,13 +50,9 @@ export async function PanelShell({ children }: { children: React.ReactNode }) {
         </p>
 
         <nav className="mt-8 space-y-1 text-sm">
-          <Link
-            href="/panel/pedidos"
-            className="block rounded-lg bg-orange-600 px-3 py-2 font-semibold text-white"
-          >
-            Pedidos en vivo
-          </Link>
-          {["Carta", "Mesas y QR", "Reportes", "Usuarios"].map((item) => (
+          <NavLink href="/panel/pedidos">Pedidos en vivo</NavLink>
+          <NavLink href="/panel/carta">Carta</NavLink>
+          {["Mesas y QR", "Reportes", "Usuarios"].map((item) => (
             <span
               key={item}
               className="block cursor-not-allowed rounded-lg px-3 py-2 text-stone-500"

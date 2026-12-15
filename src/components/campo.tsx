@@ -5,6 +5,8 @@ type CampoProps = {
   placeholder?: string;
   required?: boolean;
   autoComplete?: string;
+  defaultValue?: string | number;
+  min?: number;
 };
 
 export function Campo({
@@ -14,6 +16,8 @@ export function Campo({
   placeholder,
   required = true,
   autoComplete,
+  defaultValue,
+  min,
 }: CampoProps) {
   return (
     <label className="block">
@@ -26,6 +30,8 @@ export function Campo({
         placeholder={placeholder}
         required={required}
         autoComplete={autoComplete}
+        defaultValue={defaultValue}
+        min={min}
         className="w-full rounded-lg border border-stone-300 bg-white px-3 py-2 text-stone-900 outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-200"
       />
     </label>
