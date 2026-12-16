@@ -22,3 +22,9 @@ export type PedidoCocina = {
   table_id: string | null;
   order_items: ItemPedido[];
 };
+export type Llamado = {
+  id: string;
+  type: "waiter" | "bill";
+  created_at: string;
+  table_id: string;
+};

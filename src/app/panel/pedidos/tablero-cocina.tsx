@@ -8,14 +8,15 @@ import {
   useRef,
   useState,
 } from "react";
-import { cambiarEstadoPedido } from "@/app/acciones/cocina";
+import { atenderLlamado, cambiarEstadoPedido } from "@/app/acciones/cocina";
 import { createClient } from "@/lib/supabase/client";
-import type { PedidoCocina } from "@/types/pedidos";
+import type { Llamado, PedidoCocina } from "@/types/pedidos";
 
 type Props = {
   restaurantId: string;
   nombresMesas: Record<string, string>;
   inicial: PedidoCocina[];
+  llamadosInicial: Llamado[];
 };
 
 const COLUMNAS = [
@@ -52,10 +53,21 @@ function minutosDesde(ahora: number | null, creado: string): number | null {
   return Math.max(0, Math.floor((ahora - new Date(creado).getTime()) / 60000));
 }
 
-export function TableroCocina({ restaurantId, nombresMesas, inicial }: Props) {
+function textoTiempo(minutos: number | null): string {
+  if (minutos === null) return "…";
+  return minutos < 1 ? "ahora" : `hace ${minutos} min`;
+}
+
+export function TableroCocina({
+  restaurantId,
+  nombresMesas,
+  inicial,
+  llamadosInicial,
+}: Props) {
   const supabase = useMemo(() => createClient(), []);
 
   const [pedidos, setPedidos] = useState<PedidoCocina[]>(inicial);
+  const [llamados, setLlamados] = useState<Llamado[]>(llamadosInicial);
   const [conectado, setConectado] = useState(false);
   const [sonido, setSonido] = useState(false);
   const [aviso, setAviso] = useState<string | null>(null);
@@ -63,13 +75,20 @@ export function TableroCocina({ restaurantId, nombresMesas, inicial }: Props) {
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [ahora, setAhora] = useState<number | null>(null);
 
-  const conocidos = useRef(new Set(inicial.map((pedido) => pedido.id)));
+  const pedidosConocidos = useRef(new Set(inicial.map((p) => p.id)));
+  const llamadosConocidos = useRef(new Set(llamadosInicial.map((l) => l.id)));
   const audio = useRef<AudioContext | null>(null);
   const sonidoActivo = useRef(false);
   const temporizadorRefresco = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
   const temporizadorAviso = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const nombreMesa = useCallback(
+    (tableId: string | null) =>
+      tableId ? (nombresMesas[tableId] ?? "Mesa") : "Sin mesa",
+    [nombresMesas],
+  );
 
   // Dos pitidos cortos
   const pitar = useCallback(() => {
@@ -89,42 +108,69 @@ export function TableroCocina({ restaurantId, nombresMesas, inicial }: Props) {
     });
   }, []);
 
-  // Vuelve a pedir los pedidos activos y detecta los nuevos
+  // Vuelve a pedir los pedidos y llamados activos, y detecta los nuevos
   const refrescar = useCallback(async () => {
-    const { data, error: errorConsulta } = await supabase
-      .from("orders")
-      .select(
-        "id, number, status, note, created_at, table_id, order_items(id, name, quantity, note)",
-      )
-      .in("status", ["received", "preparing", "ready"])
-      .order("created_at", { ascending: true });
+    const [respuestaPedidos, respuestaLlamados] = await Promise.all([
+      supabase
+        .from("orders")
+        .select(
+          "id, number, status, note, created_at, table_id, order_items(id, name, quantity, note)",
+        )
+        .in("status", ["received", "preparing", "ready"])
+        .order("created_at", { ascending: true }),
+      supabase
+        .from("service_calls")
+        .select("id, type, created_at, table_id")
+        .eq("status", "open")
+        .order("created_at", { ascending: true }),
+    ]);
 
-    if (errorConsulta || !data) return;
+    const avisos: string[] = [];
 
-    const lista = data as unknown as PedidoCocina[];
-    const nuevos = lista.filter(
-      (pedido) =>
-        !conocidos.current.has(pedido.id) && pedido.status === "received",
-    );
-    lista.forEach((pedido) => conocidos.current.add(pedido.id));
-    setPedidos(lista);
+    if (!respuestaPedidos.error && respuestaPedidos.data) {
+      const lista = respuestaPedidos.data as unknown as PedidoCocina[];
+      const nuevos = lista.filter(
+        (pedido) =>
+          !pedidosConocidos.current.has(pedido.id) &&
+          pedido.status === "received",
+      );
+      lista.forEach((pedido) => pedidosConocidos.current.add(pedido.id));
+      setPedidos(lista);
 
-    if (nuevos.length > 0) {
-      const primero = nuevos[0];
-      const mesa = primero.table_id
-        ? (nombresMesas[primero.table_id] ?? "Mesa")
-        : "Sin mesa";
-      const extra = nuevos.length > 1 ? ` (+${nuevos.length - 1} más)` : "";
+      for (const pedido of nuevos) {
+        avisos.push(`Nuevo pedido · ${nombreMesa(pedido.table_id)}`);
+      }
+    }
 
-      setAviso(`Nuevo pedido · ${mesa}${extra}`);
+    if (!respuestaLlamados.error && respuestaLlamados.data) {
+      const lista = respuestaLlamados.data as unknown as Llamado[];
+      const nuevos = lista.filter(
+        (llamado) => !llamadosConocidos.current.has(llamado.id),
+      );
+      lista.forEach((llamado) => llamadosConocidos.current.add(llamado.id));
+      setLlamados(lista);
+
+      for (const llamado of nuevos) {
+        avisos.push(
+          `${nombreMesa(llamado.table_id)} ${
+            llamado.type === "bill" ? "pide la cuenta" : "llama al mesero"
+          }`,
+        );
+      }
+    }
+
+    if (avisos.length > 0) {
+      const extra = avisos.length > 1 ? ` (+${avisos.length - 1} más)` : "";
+      setAviso(`${avisos[0]}${extra}`);
+
       if (temporizadorAviso.current) clearTimeout(temporizadorAviso.current);
       temporizadorAviso.current = setTimeout(() => setAviso(null), 10000);
 
       if (sonidoActivo.current) pitar();
     }
-  }, [supabase, nombresMesas, pitar]);
+  }, [supabase, nombreMesa, pitar]);
 
-  // Espera un momento por si llegan varios cambios juntos (pedido + platos)
+  // Espera un momento por si llegan varios cambios juntos
   const programarRefresco = useCallback(() => {
     if (temporizadorRefresco.current)
       clearTimeout(temporizadorRefresco.current);
@@ -133,16 +179,18 @@ export function TableroCocina({ restaurantId, nombresMesas, inicial }: Props) {
 
   // Escucha los cambios de la base de datos en vivo
   useEffect(() => {
+    const filtro = `restaurant_id=eq.${restaurantId}`;
+
     const canal = supabase
       .channel(`cocina-${restaurantId}`)
       .on(
         "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "orders",
-          filter: `restaurant_id=eq.${restaurantId}`,
-        },
+        { event: "*", schema: "public", table: "orders", filter: filtro },
+        programarRefresco,
+      )
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "order_items", filter: filtro },
         programarRefresco,
       )
       .on(
@@ -150,8 +198,8 @@ export function TableroCocina({ restaurantId, nombresMesas, inicial }: Props) {
         {
           event: "*",
           schema: "public",
-          table: "order_items",
-          filter: `restaurant_id=eq.${restaurantId}`,
+          table: "service_calls",
+          filter: filtro,
         },
         programarRefresco,
       )
@@ -214,13 +262,24 @@ export function TableroCocina({ restaurantId, nombresMesas, inicial }: Props) {
     await mover(pedido, "cancelled");
   }
 
+  async function atender(llamado: Llamado) {
+    setError(null);
+    setOcupado(llamado.id);
+
+    const resultado = await atenderLlamado(llamado.id);
+    if (resultado.error) setError(resultado.error);
+
+    await refrescar();
+    setOcupado(null);
+  }
+
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-2xl font-bold">Pedidos en vivo</h1>
           <p className="text-sm text-stone-600">
-            Los pedidos aparecen solos, sin recargar la página.
+            Los pedidos y llamados aparecen solos, sin recargar la página.
           </p>
         </div>
 
@@ -273,6 +332,44 @@ export function TableroCocina({ restaurantId, nombresMesas, inicial }: Props) {
         </p>
       )}
 
+      {llamados.length > 0 && (
+        <section className="mt-6 rounded-2xl border border-rose-300 bg-rose-50 p-4">
+          <h2 className="font-semibold text-rose-900">
+            Llamados de mesas · {llamados.length}
+          </h2>
+
+          <ul className="mt-3 space-y-2">
+            {llamados.map((llamado) => (
+              <li
+                key={llamado.id}
+                className="flex items-center justify-between gap-3 rounded-lg bg-white px-3 py-2 ring-1 ring-rose-200"
+              >
+                <div>
+                  <p className="font-semibold text-stone-900">
+                    {nombreMesa(llamado.table_id)} ·{" "}
+                    {llamado.type === "bill"
+                      ? "Pide la cuenta"
+                      : "Llama al mesero"}
+                  </p>
+                  <p className="text-xs text-stone-500">
+                    {textoTiempo(minutosDesde(ahora, llamado.created_at))}
+                  </p>
+                </div>
+
+                <button
+                  type="button"
+                  disabled={ocupado === llamado.id}
+                  onClick={() => atender(llamado)}
+                  className="rounded-lg bg-rose-600 px-3 py-2 text-sm font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+                >
+                  {ocupado === llamado.id ? "Guardando…" : "Atendido"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <div className="mt-6 grid gap-4 lg:grid-cols-3">
         {COLUMNAS.map((columna) => {
           const delaColumna = pedidos.filter(
@@ -313,9 +410,7 @@ export function TableroCocina({ restaurantId, nombresMesas, inicial }: Props) {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <p className="text-lg font-bold text-white">
-                          {pedido.table_id
-                            ? (nombresMesas[pedido.table_id] ?? "Mesa")
-                            : "Sin mesa"}
+                          {nombreMesa(pedido.table_id)}
                         </p>
                         <p
                           className={`text-xs ${
@@ -324,12 +419,7 @@ export function TableroCocina({ restaurantId, nombresMesas, inicial }: Props) {
                               : "text-stone-400"
                           }`}
                         >
-                          #{pedido.number} ·{" "}
-                          {minutos === null
-                            ? "…"
-                            : minutos < 1
-                              ? "ahora"
-                              : `hace ${minutos} min`}
+                          #{pedido.number} · {textoTiempo(minutos)}
                         </p>
                       </div>
 

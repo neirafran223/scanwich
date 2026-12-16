@@ -52,3 +52,23 @@ export async function cambiarEstadoPedido(
 
   return {};
 }
+export async function atenderLlamado(
+  llamadoId: string,
+): Promise<{ error?: string }> {
+  const id = idSchema.safeParse(llamadoId);
+  if (!id.success) return { error: "Llamado no válido." };
+
+  const { supabase } = await obtenerContexto();
+
+  const { error } = await supabase
+    .from("service_calls")
+    .update({ status: "attended" })
+    .eq("id", id.data)
+    .eq("status", "open");
+
+  if (error) {
+    return { error: "No pudimos marcar el llamado. Intenta de nuevo." };
+  }
+
+  return {};
+}

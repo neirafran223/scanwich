@@ -1,41 +1,12 @@
 import { Suspense } from "react";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { connection } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { idSchema } from "@/lib/validaciones/carta";
+import { SeguimientoVivo } from "./seguimiento-vivo";
 
 type Params = Promise<{ slug: string; id: string }>;
-
-const ESTADOS: Record<
-  string,
-  { titulo: string; detalle: string; color: string }
-> = {
-  received: {
-    titulo: "Pedido recibido",
-    detalle: "La cocina ya tiene tu pedido.",
-    color: "bg-amber-100 text-amber-800",
-  },
-  preparing: {
-    titulo: "En preparación",
-    detalle: "Estamos cocinando tu pedido.",
-    color: "bg-blue-100 text-blue-800",
-  },
-  ready: {
-    titulo: "¡Listo!",
-    detalle: "Tu pedido va camino a la mesa.",
-    color: "bg-green-100 text-green-800",
-  },
-  delivered: {
-    titulo: "Entregado",
-    detalle: "¡Buen provecho!",
-    color: "bg-stone-200 text-stone-700",
-  },
-  cancelled: {
-    titulo: "Cancelado",
-    detalle: "Este pedido fue cancelado. Habla con el personal.",
-    color: "bg-red-100 text-red-800",
-  },
-};
 
 function precio(valor: number): string {
   return `$${valor.toLocaleString("es-CL")}`;
@@ -75,12 +46,10 @@ async function ContenidoPedido({ params }: { params: Params }) {
   const { data: mesa } = pedido.table_id
     ? await admin
         .from("tables")
-        .select("number, label")
+        .select("number, label, qr_token")
         .eq("id", pedido.table_id)
         .maybeSingle()
     : { data: null };
-
-  const estado = ESTADOS[pedido.status] ?? ESTADOS.received;
 
   return (
     <main className="mx-auto min-h-screen max-w-md bg-orange-50 px-5 py-10">
@@ -92,10 +61,11 @@ async function ContenidoPedido({ params }: { params: Params }) {
         <p className="text-stone-600">{mesa.label ?? `Mesa ${mesa.number}`}</p>
       )}
 
-      <div className={`mt-6 rounded-2xl p-5 ${estado.color}`}>
-        <p className="text-lg font-bold">{estado.titulo}</p>
-        <p className="text-sm">{estado.detalle}</p>
-      </div>
+      <SeguimientoVivo
+        slug={slug}
+        pedidoId={pedido.id}
+        estadoInicial={pedido.status}
+      />
 
       <ul className="mt-6 space-y-3 rounded-2xl bg-white p-5 ring-1 ring-stone-200">
         {(items ?? []).map((item) => (
@@ -126,9 +96,14 @@ async function ContenidoPedido({ params }: { params: Params }) {
         </p>
       )}
 
-      <p className="mt-6 text-center text-xs text-stone-500">
-        Actualiza la página para ver el estado de tu pedido.
-      </p>
+      {mesa && (
+        <Link
+          href={`/r/${slug}/mesa/${mesa.qr_token}`}
+          className="mt-6 block rounded-xl border border-dashed border-orange-400 px-4 py-3 text-center font-semibold text-orange-700 hover:bg-orange-100"
+        >
+          + Pedir algo más
+        </Link>
+      )}
     </main>
   );
 }
