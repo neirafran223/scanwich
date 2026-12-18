@@ -1,15 +1,25 @@
-import Link from "next/link";
 import { redirect } from "next/navigation";
 import { connection } from "next/server";
 import { cerrarSesion } from "@/app/acciones/auth";
-import { createClient } from "@/lib/supabase/server";
 import { NavLink } from "@/components/nav-link";
+import { createClient } from "@/lib/supabase/server";
 
 const ROLES: Record<string, string> = {
   owner: "Dueño",
   kitchen: "Cocina",
   waiter: "Mesero",
 };
+
+const MENU = [
+  {
+    href: "/panel/pedidos",
+    texto: "Pedidos en vivo",
+    roles: ["owner", "kitchen", "waiter"],
+  },
+  { href: "/panel/carta", texto: "Carta", roles: ["owner"] },
+  { href: "/panel/mesas", texto: "Mesas y QR", roles: ["owner"] },
+  { href: "/panel/usuarios", texto: "Usuarios", roles: ["owner"] },
+];
 
 export async function PanelShell({ children }: { children: React.ReactNode }) {
   // Le dice a Next.js que esto se calcula en cada visita, no al compilar.
@@ -39,9 +49,12 @@ export async function PanelShell({ children }: { children: React.ReactNode }) {
         .single()
     : { data: null };
 
+  const rol: string = perfil?.role ?? "";
+  const esDueno = rol === "owner";
+
   return (
     <div className="flex min-h-screen bg-stone-100 text-stone-900">
-      <aside className="flex w-64 flex-col bg-stone-900 p-6 text-stone-200">
+      <aside className="flex w-64 flex-col bg-stone-900 p-6 text-stone-200 print:hidden">
         <p className="text-xl font-extrabold text-white">
           Scan<span className="text-orange-500">wich</span>
         </p>
@@ -50,23 +63,22 @@ export async function PanelShell({ children }: { children: React.ReactNode }) {
         </p>
 
         <nav className="mt-8 space-y-1 text-sm">
-          <NavLink href="/panel/pedidos">Pedidos en vivo</NavLink>
-          <NavLink href="/panel/carta">Carta</NavLink>
-          {["Mesas y QR", "Reportes", "Usuarios"].map((item) => (
-            <span
-              key={item}
-              className="block cursor-not-allowed rounded-lg px-3 py-2 text-stone-500"
-            >
-              {item} <span className="text-xs">(pronto)</span>
-            </span>
+          {MENU.filter((item) => item.roles.includes(rol)).map((item) => (
+            <NavLink key={item.href} href={item.href}>
+              {item.texto}
+            </NavLink>
           ))}
+
+          {esDueno && (
+            <span className="block cursor-not-allowed rounded-lg px-3 py-2 text-stone-500">
+              Reportes <span className="text-xs">(pronto)</span>
+            </span>
+          )}
         </nav>
 
         <div className="mt-auto border-t border-stone-700 pt-4 text-sm">
           <p className="font-medium text-white">{perfil?.name}</p>
-          <p className="text-stone-400">
-            {ROLES[perfil?.role] ?? perfil?.role}
-          </p>
+          <p className="text-stone-400">{ROLES[rol] ?? rol}</p>
           <form action={cerrarSesion} className="mt-3">
             <button
               type="submit"
@@ -78,7 +90,7 @@ export async function PanelShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      <main className="flex-1 p-8">{children}</main>
+      <main className="flex-1 p-8 print:p-0">{children}</main>
     </div>
   );
 }

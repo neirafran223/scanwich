@@ -72,14 +72,13 @@ export async function registrar(
   }
 
   // 3. Crear el perfil de dueño y la suscripción
-  const { error: errorPerfil } = await admin
-    .from("profiles")
-    .insert({
-      id: userId,
-      restaurant_id: nuevo.id,
-      name: nombre,
-      role: "owner",
-    });
+  const { error: errorPerfil } = await admin.from("profiles").insert({
+    id: userId,
+    restaurant_id: nuevo.id,
+    name: nombre,
+    role: "owner",
+    email,
+  });
 
   const { error: errorSuscripcion } = await admin
     .from("subscriptions")
